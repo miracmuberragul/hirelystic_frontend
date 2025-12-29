@@ -1,14 +1,15 @@
-import React, { useState, useRef } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import {
   Upload, FileText, BarChart2, CheckCircle, XCircle, User, Briefcase,
   Search, Award, ChevronRight, Loader2, BrainCircuit, ArrowLeft, Plus,
-  Users, LayoutGrid, Server, LogOut, Building2, Send, AlertTriangle
+  Users, LayoutGrid, Server, LogOut, Building2, Send, AlertTriangle, X
 } from 'lucide-react';
 
 // --- AYARLAR ---
+// Backend'in bu adreste çalıştığından emin ol: python main.py
 const BACKEND_API_URL = "http://localhost:8000";
 
-// --- STYLES (DÜZELTİLMİŞ VERSİYON) ---
+// --- STYLES (MODAL STİLLERİ EKLENDİ) ---
 const styles = `
   :root {
     --primary: #632024;
@@ -24,7 +25,6 @@ const styles = `
     --gold: #D5B893;
   }
 
-  /* KESİN ÇÖZÜM: Tüm sayfa yapısını %100 genişliğe zorluyoruz */
   html, body, #root {
     margin: 0;
     padding: 0;
@@ -35,16 +35,14 @@ const styles = `
     color: var(--text-color);
   }
 
-  /* Ana Taşıyıcıyı Tam Ekran Yapıyoruz */
   .app-container {
     display: flex;
     flex-direction: column;
     min-height: 100vh;
-    width: 100%; /* Ekranın tamamını kapla */
+    width: 100%;
     position: relative;
   }
 
-  /* Header'ı tam genişliğe yayıyoruz */
   .header {
     background: linear-gradient(90deg, var(--primary-dark) 0%, var(--primary) 100%);
     color: var(--white);
@@ -55,8 +53,8 @@ const styles = `
     position: sticky;
     top: 0;
     z-index: 50;
-    width: 100%; /* Header tam genişlik */
-    box-sizing: border-box; /* Padding dahil hesapla */
+    width: 100%;
+    box-sizing: border-box;
     box-shadow: 0 4px 6px -1px rgba(99, 32, 36, 0.2);
     border-bottom: 2px solid var(--gold);
   }
@@ -95,7 +93,7 @@ const styles = `
     padding: 2rem 1.5rem;
     width: 100%;
     box-sizing: border-box;
-    flex: 1; /* İçerik azsa bile footer'ı aşağı itmesi için */
+    flex: 1;
   }
 
   .section-title { font-size: 1.75rem; font-weight: 800; margin-bottom: 0.5rem; color: var(--primary-dark); }
@@ -222,15 +220,14 @@ const styles = `
     background: #fff5f5; 
   }
 
-  /* LOGIN ORTALAMA DÜZELTMESİ */
   .login-wrapper {
     display: flex;
     align-items: center;
     justify-content: center;
     min-height: 100vh;
-    width: 100%; /* Tam genişlik */
+    width: 100%;
     padding: 1rem;
-    box-sizing: border-box; /* Padding taşmasını engelle */
+    box-sizing: border-box;
     background: linear-gradient(135deg, #f8fafc 0%, #fff1f2 100%);
   }
   
@@ -243,7 +240,7 @@ const styles = `
     padding: 2.5rem;
     text-align: center;
     border: 1px solid rgba(255,255,255,0.5);
-    margin: auto; /* Flex içinde garanti ortalama */
+    margin: auto;
   }
 
   .role-btn {
@@ -330,12 +327,108 @@ const styles = `
     align-items: center;
     gap: 0.5rem;
   }
+
+  /* MODAL STYLES */
+  .modal-overlay {
+    position: fixed;
+    top: 0;
+    left: 0;
+    width: 100%;
+    height: 100%;
+    background-color: rgba(0,0,0,0.5);
+    display: flex;
+    justify-content: center;
+    align-items: center;
+    z-index: 1000;
+  }
+  .modal-box {
+    background: white;
+    padding: 2rem;
+    border-radius: 1rem;
+    width: 100%;
+    max-width: 500px;
+    position: relative;
+    box-shadow: 0 20px 25px -5px rgba(0, 0, 0, 0.1);
+  }
+  .close-btn {
+    position: absolute;
+    top: 1rem;
+    right: 1rem;
+    background: none;
+    border: none;
+    cursor: pointer;
+    color: var(--text-light);
+  }
+  .form-group {
+    margin-bottom: 1rem;
+  }
+  .form-label {
+    display: block;
+    font-size: 0.875rem;
+    font-weight: 600;
+    margin-bottom: 0.5rem;
+    color: var(--text-color);
+  }
+  .form-input {
+    width: 100%;
+    padding: 0.75rem;
+    border: 1px solid var(--border-color);
+    border-radius: 0.5rem;
+    font-size: 1rem;
+    box-sizing: border-box;
+  }
+  .form-input:focus {
+    outline: none;
+    border-color: var(--primary);
+    box-shadow: 0 0 0 2px rgba(99, 32, 36, 0.1);
+  }
+  .form-textarea {
+    width: 100%;
+    padding: 0.75rem;
+    border: 1px solid var(--border-color);
+    border-radius: 0.5rem;
+    font-size: 1rem;
+    min-height: 100px;
+    box-sizing: border-box;
+    font-family: inherit;
+  }
 `;
 
+// --- SERVICE ---
 const HirelyticsService = {
-  async uploadCV(file) {
+  // Veritabanından işleri çek
+  async getJobs() {
+    try {
+      const response = await fetch(`${BACKEND_API_URL}/api/jobs`);
+      if (!response.ok) throw new Error("Veriler alınamadı");
+      return await response.json();
+    } catch (error) {
+      if (error.message === 'Failed to fetch') throw new Error('Backend bağlantısı kurulamadı. Lütfen sunucunun açık olduğundan emin olun.');
+      throw error;
+    }
+  },
+
+  // İlan oluştur
+  async createJob(jobData) {
+    try {
+      const res = await fetch(`${BACKEND_API_URL}/api/jobs`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(jobData)
+      });
+      if (!res.ok) throw new Error("İlan oluşturulamadı");
+      return await res.json();
+    } catch (error) {
+      throw error;
+    }
+  },
+
+  // CV Yükleme
+  async uploadCV(file, jobId) {
     const formData = new FormData();
     formData.append('file', file);
+    formData.append('job_id', jobId);
+
     try {
       const response = await fetch(`${BACKEND_API_URL}/api/upload-cv`, {
         method: 'POST',
@@ -352,108 +445,108 @@ const HirelyticsService = {
     }
   },
 
-  async evaluateCandidate(jobDescription, candidate) {
+  // Analiz Et
+  async evaluateCandidate(jobId, candidateId, jobDescription, candidate) {
     try {
       const response = await fetch(`${BACKEND_API_URL}/api/analyze`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
+          job_id: jobId,
+          candidate_id: candidateId,
           job_description: jobDescription,
           candidate_name: candidate.name,
           cv_content: candidate.content
         })
       });
       if (!response.ok) {
-        const error = await response.json().catch(() => ({ detail: `HTTP ${response.status}` }));
-        throw new Error(error.detail || 'Analiz başarısız');
+        throw new Error('Analiz başarısız');
       }
       return await response.json();
     } catch (error) {
-      if (error.message === 'Failed to fetch') {
-        return {
-          candidate_name: candidate.name,
-          scores: {},
-          analysis: { summary: 'Backend bağlantısı yok.', strengths: [], missing_skills: [] },
-          isError: true
-        };
-      }
-      return {
-        candidate_name: candidate.name,
-        scores: {},
-        analysis: { summary: `Hata: ${error.message}`, strengths: [], missing_skills: [] },
-        isError: true
-      };
+      return { isError: true, analysis: { summary: error.message } };
     }
   }
 };
 
 export default function HirelyticsApp() {
   const [role, setRole] = useState(null);
-  const [jobs, setJobs] = useState([
-    {
-      id: 1,
-      title: "Kıdemli Yazılım Mühendisi",
-      company: "TechCorp",
-      location: "İstanbul",
-      type: "Hibrit",
-      status: "Açık",
-      description: "5+ yıl Python/React deneyimi, Cloud bilgisi, İyi İngilizce.",
-      candidates: [
-        {
-          id: 101,
-          name: "Ahmet Yılmaz",
-          content: "7 yıl Python geliştirdim. GCP ve AWS uzmanıyım. React ile modern web uygulamaları geliştirdim.",
-          email: "ahmet@example.com",
-          isParsed: true
-        }
-      ],
-      analysisResults: []
-    }
-  ]);
-
+  const [jobs, setJobs] = useState([]);
   const [selJobId, setSelJobId] = useState(null);
   const [isAnalyzing, setIsAnalyzing] = useState(false);
   const [loadingMsg, setLoadingMsg] = useState('');
   const [uploadingJobId, setUploadingJobId] = useState(null);
   const [errorMsg, setErrorMsg] = useState('');
+  const [loading, setLoading] = useState(true);
+
+  // YENİ STATE'LER (Modal ve Form için)
+  const [showJobModal, setShowJobModal] = useState(false);
+  const [newJobForm, setNewJobForm] = useState({
+    title: '',
+    company: '',
+    location: '',
+    type: 'Tam Zamanlı',
+    description: ''
+  });
 
   const fileInputRef = useRef(null);
   const activeJob = jobs.find(j => j.id === selJobId);
+
+  useEffect(() => {
+    fetchJobs();
+  }, []);
+
+  const fetchJobs = async () => {
+    try {
+      const data = await HirelyticsService.getJobs();
+      setJobs(data);
+    } catch (err) {
+      setErrorMsg(err.message);
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  // YENİ: İlan Kaydetme Fonksiyonu
+  const handleSaveJob = async (e) => {
+    e.preventDefault();
+    if (!newJobForm.title || !newJobForm.description) {
+      alert("Lütfen başlık ve açıklama giriniz.");
+      return;
+    }
+
+    try {
+      setLoadingMsg("İlan oluşturuluyor...");
+      await HirelyticsService.createJob(newJobForm);
+      await fetchJobs(); // Listeyi yenile
+      setShowJobModal(false); // Modalı kapat
+      setNewJobForm({ title: '', company: '', location: '', type: 'Tam Zamanlı', description: '' }); // Formu sıfırla
+      alert("İlan başarıyla oluşturuldu!");
+    } catch (e) {
+      setErrorMsg(e.message);
+    } finally {
+      setLoadingMsg("");
+    }
+  };
 
   const runAnalysis = async () => {
     if (!activeJob) return;
     setIsAnalyzing(true);
     setErrorMsg('');
-    setLoadingMsg("Backend Agent Başlatılıyor...");
+    setLoadingMsg("Analiz yapılıyor...");
 
-    const results = [];
     for (const cand of activeJob.candidates) {
-      setLoadingMsg(`${cand.name} analiz ediliyor...`);
-      const res = await HirelyticsService.evaluateCandidate(activeJob.description, cand);
-
-      const scores = res.scores || {};
-      const analysis = res.analysis || {};
-
-      results.push({
-        candidateName: res.candidate_name || cand.name,
-        scores: {
-          totalScore: scores.total_score || 0,
-          skillMatch: scores.skill_match || 0,
-          experienceMatch: scores.experience_match || 0,
-          keywordMatch: scores.keyword_match || 0
-        },
-        analysis: {
-          summary: analysis.summary || "Özet yok",
-          strengths: analysis.strengths || [],
-          missingSkills: analysis.missing_skills || []
-        },
-        isError: res.isError
-      });
+      await HirelyticsService.evaluateCandidate(
+        activeJob.id,
+        cand.id,
+        activeJob.description,
+        cand
+      );
     }
 
-    results.sort((a, b) => b.scores.totalScore - a.scores.totalScore);
-    setJobs(jobs.map(j => j.id === selJobId ? { ...j, analysisResults: results } : j));
+    await fetchJobs();
     setIsAnalyzing(false);
+    setLoadingMsg('');
   };
 
   const handleFileUpload = async (e) => {
@@ -464,22 +557,9 @@ export default function HirelyticsApp() {
     setLoadingMsg(`${file.name} yükleniyor...`);
 
     try {
-      const result = await HirelyticsService.uploadCV(file);
-      const newCand = {
-        id: Date.now(),
-        name: result.filename.replace(/\.(pdf|docx|txt)$/i, ''),
-        content: result.content,
-        email: "candidate@example.com",
-        isParsed: true,
-        appliedAt: new Date().toLocaleDateString()
-      };
-
-      setJobs(jobs.map(j =>
-        j.id === uploadingJobId
-          ? { ...j, candidates: [...j.candidates, newCand] }
-          : j
-      ));
+      await HirelyticsService.uploadCV(file, uploadingJobId);
       alert(`✅ ${file.name} başarıyla yüklendi!`);
+      await fetchJobs();
     } catch (error) {
       setErrorMsg(`CV yüklenemedi: ${error.message}`);
     } finally {
@@ -488,9 +568,68 @@ export default function HirelyticsApp() {
     }
   };
 
+  if (loading) return <div style={{ display: 'flex', justifyContent: 'center', marginTop: '50px' }}>Yükleniyor...</div>;
+
   return (
     <>
       <style dangerouslySetInnerHTML={{ __html: styles }} />
+
+      {/* YENİ İLAN MODALI */}
+      {showJobModal && (
+        <div className="modal-overlay">
+          <div className="modal-box">
+            <button className="close-btn" onClick={() => setShowJobModal(false)}>
+              <X size={24} />
+            </button>
+            <h2 className="section-title" style={{ fontSize: '1.5rem', marginBottom: '1.5rem' }}>Yeni İlan Oluştur</h2>
+            <form onSubmit={handleSaveJob}>
+              <div className="form-group">
+                <label className="form-label">İlan Başlığı</label>
+                <input
+                  className="form-input"
+                  value={newJobForm.title}
+                  onChange={(e) => setNewJobForm({ ...newJobForm, title: e.target.value })}
+                  placeholder="Örn: Senior React Developer"
+                  required
+                />
+              </div>
+              <div style={{ display: 'flex', gap: '1rem' }}>
+                <div className="form-group" style={{ flex: 1 }}>
+                  <label className="form-label">Şirket</label>
+                  <input
+                    className="form-input"
+                    value={newJobForm.company}
+                    onChange={(e) => setNewJobForm({ ...newJobForm, company: e.target.value })}
+                    placeholder="Şirket Adı"
+                  />
+                </div>
+                <div className="form-group" style={{ flex: 1 }}>
+                  <label className="form-label">Konum</label>
+                  <input
+                    className="form-input"
+                    value={newJobForm.location}
+                    onChange={(e) => setNewJobForm({ ...newJobForm, location: e.target.value })}
+                    placeholder="İstanbul / Uzaktan"
+                  />
+                </div>
+              </div>
+              <div className="form-group">
+                <label className="form-label">İş Tanımı</label>
+                <textarea
+                  className="form-textarea"
+                  value={newJobForm.description}
+                  onChange={(e) => setNewJobForm({ ...newJobForm, description: e.target.value })}
+                  placeholder="Aranan nitelikler ve görevler..."
+                  required
+                />
+              </div>
+              <button type="submit" className="btn btn-primary w-full" style={{ justifyContent: 'center', marginTop: '1rem' }}>
+                {loadingMsg ? <Loader2 className="animate-spin" size={20} /> : 'İlanı Yayınla'}
+              </button>
+            </form>
+          </div>
+        </div>
+      )}
 
       <div className="app-container">
         {!role ? (
@@ -538,9 +677,17 @@ export default function HirelyticsApp() {
                 <BrainCircuit size={24} />
                 <span>Hirelytics</span>
               </div>
-              <button onClick={() => { setRole(null); setSelJobId(null); }} className="header-btn">
-                <LogOut size={14} /> Çıkış
-              </button>
+              <div style={{ display: 'flex', gap: '1rem' }}>
+                {/* GÜNCELLENEN BUTON: MODALI AÇAR */}
+                {role === 'employer' && (
+                  <button onClick={() => setShowJobModal(true)} className="header-btn" style={{ backgroundColor: 'rgba(255,255,255,0.2)' }}>
+                    <Plus size={14} /> Yeni İlan
+                  </button>
+                )}
+                <button onClick={() => { setRole(null); setSelJobId(null); }} className="header-btn">
+                  <LogOut size={14} /> Çıkış
+                </button>
+              </div>
             </header>
 
             <main className="main-content">
@@ -557,11 +704,12 @@ export default function HirelyticsApp() {
                   <p className="section-subtitle">Yeteneklerinize uygun pozisyonları keşfedin.</p>
 
                   <div className="grid">
+                    {jobs.length === 0 && <p style={{ color: '#64748b' }}>Şu an aktif ilan bulunmuyor.</p>}
                     {jobs.map(job => (
                       <div key={job.id} className="card card-hover">
                         <div className="card-header">
                           <h3 className="card-title">{job.title}</h3>
-                          <span className="badge badge-green">{job.status}</span>
+                          <span className="badge badge-green">{job.status || 'Aktif'}</span>
                         </div>
                         <div className="meta-info">
                           <span className="meta-item"><Building2 size={14} /> {job.company}</span>
@@ -571,7 +719,7 @@ export default function HirelyticsApp() {
                         <div className="card-footer">
                           <span style={{ fontSize: '0.8rem', color: '#94a3b8' }}>
                             <Users size={12} style={{ display: 'inline', marginRight: 4 }} />
-                            {job.candidates.length} Başvuru
+                            {job.candidates ? job.candidates.length : 0} Başvuru
                           </span>
                           <input
                             type="file"
@@ -589,7 +737,7 @@ export default function HirelyticsApp() {
                             disabled={uploadingJobId === job.id}
                           >
                             {uploadingJobId === job.id ?
-                              <><Loader2 size={16} /> Yükleniyor</> :
+                              <><Loader2 size={16} className="animate-spin" /> Yükleniyor</> :
                               <><Send size={16} /> Başvur</>
                             }
                           </button>
@@ -607,9 +755,9 @@ export default function HirelyticsApp() {
                           <h2 className="section-title">İlanlarım</h2>
                           <p className="section-subtitle">Aktif pozisyonlar ve aday durumu.</p>
                         </div>
-                        <button className="btn btn-primary"><Plus size={16} /> Yeni İlan</button>
                       </div>
                       <div className="grid">
+                        {jobs.length === 0 && <div className="card">Henüz ilan yok. Sağ üstten 'Yeni İlan' oluşturun.</div>}
                         {jobs.map(job => (
                           <div key={job.id} onClick={() => setSelJobId(job.id)} className="card card-hover">
                             <div className="card-header">
@@ -618,8 +766,8 @@ export default function HirelyticsApp() {
                             </div>
                             <p className="card-desc" style={{ marginBottom: 'auto' }}>{job.description}</p>
                             <div className="card-footer">
-                              <span style={{ fontWeight: 600, fontSize: '0.9rem' }}>{job.candidates.length} Başvuru</span>
-                              {job.analysisResults.length > 0 &&
+                              <span style={{ fontWeight: 600, fontSize: '0.9rem' }}>{job.candidates ? job.candidates.length : 0} Başvuru</span>
+                              {job.analysisResults && job.analysisResults.length > 0 &&
                                 <span className="badge badge-green" style={{ display: 'flex', alignItems: 'center', gap: 4 }}>
                                   <CheckCircle size={12} /> Analizli
                                 </span>
@@ -638,28 +786,31 @@ export default function HirelyticsApp() {
                       <div className="grid-cols-3">
                         <div className="card" style={{ padding: 0, overflow: 'hidden', maxHeight: '80vh' }}>
                           <div style={{ padding: '1rem', backgroundColor: '#f8fafc', borderBottom: '1px solid #e2e8f0', fontWeight: 'bold', color: '#4a1819' }}>
-                            Başvurular ({activeJob.candidates.length})
+                            Başvurular ({activeJob.candidates ? activeJob.candidates.length : 0})
                           </div>
                           <div style={{ overflowY: 'auto', flex: 1 }}>
-                            {activeJob.candidates.map(c => (
+                            {(!activeJob.candidates || activeJob.candidates.length === 0) && (
+                              <div style={{ padding: '1rem', color: '#94a3b8', fontSize: '0.9rem' }}>Henüz başvuru yok.</div>
+                            )}
+                            {activeJob.candidates && activeJob.candidates.map(c => (
                               <div key={c.id} className="list-item">
                                 <div>
                                   <div style={{ fontWeight: 600, color: '#1e293b' }}>{c.name}</div>
                                   <div style={{ fontSize: '0.8rem', color: '#94a3b8' }}>{c.email || 'E-posta yok'}</div>
                                 </div>
-                                {c.isParsed && <CheckCircle size={14} color="#15803d" />}
+                                {c.analysis_result && <CheckCircle size={14} color="#15803d" />}
                               </div>
                             ))}
                           </div>
                           <div style={{ padding: '1rem', borderTop: '1px solid #e2e8f0' }}>
                             <button
                               onClick={runAnalysis}
-                              disabled={isAnalyzing || activeJob.candidates.length === 0}
+                              disabled={isAnalyzing || !activeJob.candidates || activeJob.candidates.length === 0}
                               className="btn btn-primary w-full"
                               style={{ justifyContent: 'center' }}
                             >
                               {isAnalyzing ?
-                                <><Loader2 size={16} /> {loadingMsg}</> :
+                                <><Loader2 size={16} className="animate-spin" /> {loadingMsg}</> :
                                 <><Server size={16} /> Analiz Başlat</>
                               }
                             </button>
@@ -667,7 +818,7 @@ export default function HirelyticsApp() {
                         </div>
 
                         <div className="flex-col gap-4">
-                          {activeJob.analysisResults.length > 0 ? (
+                          {activeJob.analysisResults && activeJob.analysisResults.length > 0 ? (
                             <>
                               <div className="analysis-summary">
                                 <div>
@@ -686,6 +837,7 @@ export default function HirelyticsApp() {
 
                               {activeJob.analysisResults.map((res, idx) => (
                                 <div key={idx} className="card" style={{ borderLeft: res.isError ? '4px solid #ef4444' : '4px solid #632024' }}>
+                                  {/* Analiz Sonuç Kartları (Aynı kaldı) */}
                                   <div className="card-header">
                                     <div>
                                       <h3 className="card-title">{res.candidateName}</h3>
